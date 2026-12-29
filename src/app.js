@@ -1,6 +1,8 @@
 import { Component } from 'preact';
 import { view } from './view.js';
 import { request, toRows, goodLink } from './calendar.js';
+import { WODS, findWod } from './wods.js';
+import { pullWeek } from './pullups.js';
 import { MEALS, foodVals, fromOff, mealNow } from './food.js';
 const SPORT = {
 strength: { name: 'Strength', color: '#12161C', icon: 'M4 9v6M7 6v12M17 6v12M20 9v6M7 12h10' },
@@ -9,11 +11,6 @@ swim: { name: 'Swim', color: '#0E6F78', icon: 'M2 17c2 0 2 1.5 4 1.5S8 17 10 17s
 crossfit: { name: 'CrossFit', color: '#B42A24', icon: 'M8.500 10a6.500 6.500 0 1 0 7 0M9 10l-1-4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2l-1 4z' }
 };
 const FOODICON = 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21v-8M17 13c-2 0-3-2-3-5s1-5 3-5z';
-const WODS = {
-Fran: { type: 'For time', short: 'For time: 21-15-9', text: '21-15-9 reps of:\nThrusters, 43 kg\nPull-ups' },
-Cindy: { type: 'AMRAP', cap: 20, short: 'As many rounds as possible in 20 min', text: '5 pull-ups\n10 push-ups\n15 air squats' },
-Murph: { type: 'For time', short: 'For time: run, 600 reps, run', text: '1.6 km run\n100 pull-ups\n200 push-ups\n300 air squats\n1.6 km run' }
-};
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -27,7 +24,7 @@ const clockNow = () => { const x = new Date(); return String(x.getHours()).padSt
 const setText = (w, r) => w ? w + ' kg × ' + r : r + (r === 1 ? ' rep' : ' reps');
 const setMini = (x) => x.w ? x.r + ' (' + x.w + ' kg)' : x.r + (x.r === 1 ? ' rep' : ' reps');
 // 4 equal sets become "4 × 10 (25 kg)"; a different set gets its own part.
-const setsText = (list) => { const g = []; list.forEach((x) => { const y = g[g.length - 1]; if (y && y.w === x.w && y.r === x.r) y.n++; else g.push({ ...x, n: 1 }); }); return g.map((x) => x.n + ' × ' + x.r + (x.w ? '\u00a0(' + x.w + '\u00a0kg)' : '')).join(', '); };
+const setsText = (list) => { const g = []; list.forEach((x) => { const y = g[g.length - 1]; if (y && y.w === x.w && y.r === x.r) y.n++; else g.push({ ...x, n: 1 }); }); return g.map((x) => x.n + '\u00a0×\u00a0' + x.r + (x.w ? '\u00a0(' + x.w + '\u00a0kg)' : '')).join(', '); };
 const many = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
 const OFF = '#D5DBE1', GO = '#FFC61A';
 const at = (d) => new Date(2026, 11, 28 + d);
@@ -136,7 +133,7 @@ if (s.sport === 'crossfit') Object.assign(o, { scr: 'wod', d: { ...tm, note, ent
 if (o.d) { const dr = this.state.drafts[s.id], sig = this.plan(s); if (dr) { const y = { ...dr }; if (y.sig !== sig) ['km', 'lengths', 'reps', 'rounds', 'extra'].forEach((k) => delete y[k]); o.d = { ...o.d, ...y }; } o.d.sig = sig; }
 this.setState(o);
 }
-editPlan(s, back) { const items = s.items || []; this.setState({ scr: 'setup', back, trash: null, toast: '', won: null, f: { ...this.blank(s.sport, s.day), ...s }, q: '', order: [...items.map((i) => i.n), ...this.state.lib.map((x) => x.n).filter((n) => !items.some((i) => i.n === n))] }); }
+editPlan(s, back) { const items = s.items || []; this.setState({ wodTop: s.wod, scr: 'setup', back, trash: null, toast: '', won: null, f: { ...this.blank(s.sport, s.day), ...s }, q: '', order: [...items.map((i) => i.n), ...this.state.lib.map((x) => x.n).filter((n) => !items.some((i) => i.n === n))] }); }
 async onCode(code) {
 if (this.props.scanStop) this.props.scanStop();
 const key = 'b' + code, add = (food) => this.setState((s) => { const f = { ...(s.foods[key] || food) }, has = s.eaten.some((x) => x.d === s.foodDay && x.m === s.meal && x.f === key); return { foods: { ...s.foods, [key]: f }, eaten: has ? s.eaten : [...s.eaten, { d: s.foodDay, m: s.meal, f: key, g: f.g }], scanning: false, code: '', fq: '', scanMsg: has ? f.n + ' is already in this meal.' : f.n + ' added. Check the amount.' }; });
@@ -218,6 +215,7 @@ if (g) { const vs = g.list.map((p) => Math.floor(g.up ? p.v : p.v)), lo = Math.m
 const inside = ['strength', 'runlog', 'swimlog', 'wod'].includes(s.back) && (f.day <= TODAY || f.done), saveBack = () => { const { n, sessions } = saveForm(f.temp); this.setState({ sessions }); this.openSession(n); };
 const wtr = s.water[TODAY] || 0, lastW = [...s.weights].sort((a, b) => a.d - b.d).pop();
 const fv = foodVals(this, s, set, { TODAY, CW, DAYS, at, short, longDate, weekName, on, GO });
+const pullBars = [-5, -4, -3, -2, -1, 0].map((k) => pullWeek(s.sessions, CW + k, TODAY)), pullTop = Math.max(1, ...pullBars.map((x) => x.total));
 const setupBad = f.sport === 'strength' ? !f.items.length : f.sport === 'run' && f.kind !== 'Intervals' ? !num(f.km) : false, fw = Math.floor(f.day / 7);
 const busyEv = evDay(f.day).filter((e) => !e.all), clash = busyEv.find((e) => mins(f.time) < mins(e.end) && mins(f.time) + 60 > mins(e.time));
 const timeNow = () => { const x = new Date(); return x.getHours() + ':' + String(x.getMinutes()).padStart(2, '0'); };
@@ -227,6 +225,7 @@ goBack: () => set({ scr: s.scr === 'sport' ? s.tab : s.back }), goHome: leave,
 todayNext: [...byDay(TODAY - 1).filter((x) => !x.done && begun(x)), ...td.filter((x) => !x.done)].map(view), todayDone: td.filter((x) => x.done).map(view), hasDone: td.some((x) => x.done), noneToday: !td.length, noneBg: s.sessions.length ? 'transparent' : GO, noneLabel: s.sessions.length ? 'Add a training' : 'Add your first training',
 todayEvents: evDay(TODAY).map((e) => ({ ...e, time: e.time || 'All day' })).sort((a, b) => (a.all ? '' : a.time) < (b.all ? '' : b.time) ? -1 : 1), hasEvents: evDay(TODAY).length > 0,
 waterText: wtr < 4 ? wtr * 250 + ' ml' : wtr / 4 + (wtr === 4 ? ' litre' : ' litres'), waterUp: () => set({ water: { ...s.water, [TODAY]: wtr + 1 } }), waterDown: () => set({ water: { ...s.water, [TODAY]: Math.max(0, wtr - 1) } }),
+pw1: { ...pullWeek(s.sessions, s.week, TODAY), show: s.week <= CW }, pw2: pullWeek(s.sessions, CW, TODAY), pullBars: pullBars.map((x, i) => ({ v: x.total, d: x.days + ' d', l: i === 5 ? 'Now' : short((CW + i - 5) * 7), h: Math.max(3, Math.round(x.total / pullTop * 80)) + 'px', c: i === 5 ? GO : '#12161C' })), hasPulls: pullBars.some((x) => x.total),
 weekTitle: weekName(s.week), weekInfo: wk.length ? wkDone.length + ' of ' + wk.length + ' trainings done' : 'Nothing planned', weekPrev: () => set({ week: s.week - 1, toast: '', won: null }), weekNext: () => set({ week: s.week + 1, toast: '', won: null }), weekDays,
 addDay: longDate(f.day), sports: [...Object.keys(SPORT).map((k) => ({ ...SPORT[k], pick: () => set({ scr: 'setup', back: 'sport', f: this.blank(k, f.day), q: '', order: s.lib.map((x) => x.n) }) })), ...(s.addFood === true ? [{ name: 'Food', color: '#5A6672', icon: FOODICON, pick: () => fv.openAdd('food') }] : [])],
 f: { ...f, isRun: f.sport === 'run' && !f.done, isSwim: f.sport === 'swim' && !f.done, isCf: f.sport === 'crossfit' && !f.done, isStr: f.sport === 'strength', isInt: f.kind === 'Intervals', notInt: f.kind !== 'Intervals', own: f.wod === 'own', isAmrap: f.type === 'AMRAP' },
@@ -236,7 +235,7 @@ busy: clash ? 'Overlaps with ' + clash.name : busyEv.length ? 'Busy at ' + busyE
 runKinds: chips(['Easy', 'Long', 'Intervals', 'Race'], f.kind, (k) => setF({ kind: k })), setKm: (ev) => setF({ km: ev.target.value }), kmUp: () => setF({ km: String(num(f.km) + 1) }), kmDown: () => setF({ km: String(Math.max(1, num(f.km) - 1)) }), repUp: () => setF({ reps: Math.min(20, f.reps + 1) }), repDown: () => setF({ reps: Math.max(1, f.reps - 1) }),
 intDists: [200, 400, 800, 1000].map((n) => ({ name: n + ' m', ...on(n === f.dist), pick: () => setF({ dist: n }) })),
 pools: [25, 50].map((n) => ({ name: n + ' m pool', ...on(n === f.pool), pick: () => setF({ pool: n, lengths: Math.max(1, Math.round(f.lengths * f.pool / n)) }) })), fMetres: f.lengths * f.pool, lenUp: () => setF({ lengths: f.lengths + 100 / f.pool }), lenDown: () => setF({ lengths: Math.max(100 / f.pool, f.lengths - 100 / f.pool) }),
-wods: [...Object.keys(WODS).map((k) => ({ name: k, short: WODS[k].short, ...on(f.wod === k), pick: () => setF({ wod: k }) })), { name: 'Own workout', short: 'Type today’s class or your own idea', ...on(f.wod === 'own'), pick: () => setF({ wod: 'own' }) }],
+wods: Object.keys(WODS).filter((k) => findWod(k, q)).sort((a, b) => (b === s.wodTop) - (a === s.wodTop)).map((k) => ({ name: k, short: WODS[k].short, moves: WODS[k].text.split('\n').filter((x) => !x.endsWith(':')).join(', '), ...on(f.wod === k), pick: () => setF({ wod: k }) })), ownWod: { ...on(f.wod === 'own'), pick: () => setF({ wod: f.wod === 'own' ? 'Fran' : 'own' }) }, noWods: !Object.keys(WODS).some((k) => findWod(k, q)),
 scoreTypes: ['For time', 'AMRAP'].map((n) => ({ name: n === 'AMRAP' ? 'Max rounds (AMRAP)' : n, ...on(n === f.type), pick: () => setF({ type: n }) })), setCap: (ev) => setF({ cap: ev.target.value }), setOwnName: (ev) => setF({ ownName: ev.target.value }), setDesc: (ev) => setF({ desc: ev.target.value }), setTitle: (ev) => setF({ title: ev.target.value }),
 q: s.q, setQ: (ev) => set({ q: ev.target.value }), library, canAdd: q.length > 1 && !s.lib.some((x) => x.n.toLowerCase() === q.toLowerCase()), addOwn: () => set({ own: [...s.own, { n: q, kind: guessKind(q) }], lib: [...s.lib, { n: q, kind: guessKind(q) }], order: [q, ...s.order], f: { ...f, items: [...f.items, { n: q, sets: 3 }] }, q: '' }),
 setupBoth: f.day === TODAY && !setupBad && !f.done && !inside, savePlan, setupBad, setupBg: setupBad ? OFF : GO, setupMain: () => { if (!setupBad) (inside ? saveBack : f.day > TODAY || f.done ? savePlan : startNow)(); }, setupMainLabel: setupBad ? (f.sport === 'run' ? 'Enter a distance' : 'Pick an exercise') : inside ? 'Save changes' : f.day > TODAY || f.done ? 'Save plan' : f.day < TODAY ? 'Log result' : f.sport === 'run' || f.sport === 'swim' ? 'Log it now' : 'Start now',
