@@ -24,7 +24,10 @@ let TODAY = dayNow();
 const weekNow = () => Math.floor(TODAY / 7);
 const clockNow = () => { const x = new Date(); return String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
 const setText = (w, r) => w ? w + ' kg × ' + r : r + (r === 1 ? ' rep' : ' reps');
-const setMini = (x) => x.w ? x.w + '×' + x.r : String(x.r);
+const setMini = (x) => x.w ? x.r + ' (' + x.w + ' kg)' : x.r + (x.r === 1 ? ' rep' : ' reps');
+// 4 equal sets become "4 × 10 (25 kg)"; a different set gets its own part.
+const setsText = (list) => { const g = []; list.forEach((x) => { const y = g[g.length - 1]; if (y && y.w === x.w && y.r === x.r) y.n++; else g.push({ ...x, n: 1 }); }); return g.map((x) => x.n + ' × ' + x.r + (x.w ? '\u00a0(' + x.w + '\u00a0kg)' : '')).join(', '); };
+const many = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
 const OFF = '#D5DBE1', GO = '#FFC61A';
 const at = (d) => new Date(2026, 11, 28 + d);
 const wd = (d) => ((d % 7) + 7) % 7;
@@ -72,6 +75,7 @@ wodOf(s) { return WODS[s.wod] || { type: s.type || 'For time', text: s.desc || '
 title(s) { return s.sport === 'run' ? (s.kind === 'Intervals' ? 'Interval run' : s.kind === 'Race' ? 'Race' : s.kind + ' run') : s.sport === 'swim' ? 'Swim' : s.sport === 'crossfit' ? (s.wod === 'own' ? s.ownName || 'Own workout' : s.wod) : s.title || 'Strength'; }
 plan(s) { return s.sport === 'run' ? (s.kind === 'Intervals' ? s.reps + ' × ' + s.dist + ' m' : num(s.km) + ' km') : s.sport === 'swim' ? s.lengths * s.pool + ' m' : s.sport === 'crossfit' ? (this.wodOf(s).type === 'AMRAP' ? 'AMRAP, ' + this.wodOf(s).cap + ' min' : 'For time') : s.items.length + (s.items.length === 1 ? ' exercise' : ' exercises'); }
 wkey(s) { return this.title(s) + (s.wod === 'own' && s.type === 'AMRAP' ? ', rounds' : ''); }
+perExercise(s) { return (s.items || []).filter((i) => ((s.log || {})[i.n] || []).length).map((i) => i.n + ' ' + setsText(s.log[i.n])); }
 setsOf(s) { return (s.items || []).flatMap((i) => (s.log || {})[i.n] || []); }
 score(s) { const r = s.res; return this.wodOf(s).type === 'AMRAP' ? r.rounds + (r.rounds === 1 ? ' round' : ' rounds') + (r.extra ? ' + ' + r.extra : '') : mmss(r.t); }
 result(s) {
@@ -79,7 +83,7 @@ const r = s.res;
 if (s.sport === 'run') return r.avg ? this.plan(s) + ', average ' + mmss(r.avg) : r.km + ' km in ' + mmss(r.t);
 if (s.sport === 'swim') return r.m + ' m in ' + mmss(r.t);
 if (s.sport === 'crossfit') return this.score(s) + ', ' + r.rx;
-const n = this.setsOf(s); return n.length + (n.length === 1 ? ' set' : ' sets') + (n.some((x) => x.w) ? ', ' + Math.round(n.reduce((a, x) => a + x.w * x.r, 0)).toLocaleString('en') + ' kg' : '');
+const l = this.perExercise(s); return l.length > 3 ? many(l.length, 'exercise') + ', ' + many(this.setsOf(s).length, 'set') : l.join(', ');
 }
 seconds(s) { const r = s.res || {}; return s.sport === 'strength' ? r.dur || 0 : s.sport === 'crossfit' && this.wodOf(s).type === 'AMRAP' ? this.wodOf(s).cap * 60 : r.t || 0; }
 groups(list) {
@@ -158,7 +162,7 @@ const kindOf = (n) => (s.lib.find((x) => x.n === n) || { kind: 'machine' }).kind
 const q = s.q.trim(), setItems = (items) => setF({ items });
 const library = s.order.filter((n) => n.toLowerCase().includes(q.toLowerCase())).map((n) => { const it = f.items.find((i) => i.n === n); const got = ((f.log || {})[n] || []).length, chg = (d) => { if (it.sets + d >= got) setItems(it.sets + d < 1 ? f.items.filter((i) => i.n !== n) : f.items.map((i) => i.n === n ? { ...i, sets: Math.min(6, i.sets + d) } : i)); }; return { n, label: n + (it && got ? ', ' + got + ' logged' : ''), ...on(!!it), off: !it, sets: it ? it.sets + (it.sets === 1 ? ' set' : ' sets') : '', less: () => chg(-1), more: () => chg(1), toggle: () => { if (!it) setItems([...f.items, { n, sets: 3 }]); } }; });
 const logOf = (n) => curLog[n] || [];
-const items = curItems.map((i) => { const l = logOf(i.n), p = this.lastSets(i.n, cur.id), full = l.length >= i.sets, part = l.length > 0 && !full; return { n: i.n, target: i.sets + (i.sets === 1 ? ' set' : ' sets') + (p ? ', last time ' + setText(p.sets[0].w, p.sets[0].r) : ', first time'), status: full ? 'Done' : part ? l.length + ' of ' + i.sets : 'Start', bg: full ? 'transparent' : '#FFFFFF', fg: full ? '#4A5562' : '#12161C', border: full ? '#B9C2CB' : part ? '#12161C' : '#FFFFFF', open: () => { const y = l[l.length - 1] || (p && p.sets[0]) || { w: { dumbbell: 5, body: 0 }[kindOf(i.n)] === undefined ? 20 : { dumbbell: 5, body: 0 }[kindOf(i.n)], r: 10 }; set({ scr: 'log', ex: i.n, w: String(y.w), r: String(y.r), si: null, ask: false }); } }; });
+const items = curItems.map((i) => { const l = logOf(i.n), p = this.lastSets(i.n, cur.id), full = l.length >= i.sets, part = l.length > 0 && !full; return { n: i.n, target: l.length ? setsText(l) : i.sets + (i.sets === 1 ? ' set' : ' sets') + (p ? ', last time ' + setText(p.sets[0].w, p.sets[0].r) : ', first time'), status: full ? 'Done' : part ? l.length + ' of ' + i.sets : 'Start', bg: full ? 'transparent' : '#FFFFFF', fg: full ? '#4A5562' : '#12161C', border: full ? '#B9C2CB' : part ? '#12161C' : '#FFFFFF', open: () => { const y = l[l.length - 1] || (p && p.sets[0]) || { w: { dumbbell: 5, body: 0 }[kindOf(i.n)] === undefined ? 20 : { dumbbell: 5, body: 0 }[kindOf(i.n)], r: 10 }; set({ scr: 'log', ex: i.n, w: String(y.w), r: String(y.r), si: null, ask: false }); } }; });
 const dn = prog(cur), nSets = this.setsOf(cur).length, allDone = curItems.length > 0 && dn === curItems.length;
 const kind = kindOf(s.ex), item = curItems.find((i) => i.n === s.ex) || { sets: 3 }, l = logOf(s.ex), fullEx = l.length >= item.sets, ed = s.si !== null && s.si < l.length;
 const step = kind === 'dumbbell' ? 1 : 2.5, minW = kind === 'bar' ? 20 : 0, w = num(s.w), reps = Math.round(num(s.r));
@@ -181,7 +185,7 @@ const rounds = Math.round(num(d.rounds)), extra = Math.round(num(d.extra)), wodB
 const saveWod = () => { const res = amrap ? { rounds, extra, rx: d.rx, note: d.note } : { t, rx: d.rx, note: d.note }; finish(res, this.score({ ...cur, res }), d.rx + (d.note ? ', ' + d.note : '')); };
 const grp = this.groups(s.sessions), wg = cur.wod === 'own' && !cur.ownName ? null : grp[this.wkey(cur)];
 const tw = s.sessions.filter((x) => x.day >= CW * 7 && x.day < CW * 7 + 7 && x.done), dc = (k) => tw.filter((x) => x.sport === k), r1 = (v) => Math.round(v * 10) / 10;
-const tot = { strength: Math.round(dc('strength').flatMap((x) => this.setsOf(x)).reduce((a, x) => a + x.w * x.r, 0)).toLocaleString('en') + ' kg', run: r1(dc('run').reduce((a, x) => a + x.res.km, 0)) + ' km', swim: dc('swim').reduce((a, x) => a + x.res.m, 0) + ' m', crossfit: dc('crossfit').length + (dc('crossfit').length === 1 ? ' workout' : ' workouts') };
+const tot = { strength: many(dc('strength').length, 'training') + ', ' + many(dc('strength').flatMap((x) => this.setsOf(x)).length, 'set'), run: r1(dc('run').reduce((a, x) => a + x.res.km, 0)) + ' km', swim: dc('swim').reduce((a, x) => a + x.res.m, 0) + ' m', crossfit: dc('crossfit').length + (dc('crossfit').length === 1 ? ' workout' : ' workouts') };
 const hrs = [-5, -4, -3, -2, -1, 0].map((k) => r1(s.sessions.filter((x) => x.done && Math.floor(x.day / 7) === CW + k).reduce((a, x) => a + this.seconds(x), 0) / 3600)), top = Math.max(1, ...hrs);
 const gl = Object.values(grp).sort((a, b) => b.last.day - a.last.day), g = grp[s.bkey] || gl[0];
 let bd = { list: [] };
@@ -216,9 +220,9 @@ editSession: () => this.editPlan(cur, s.scr),
 cur: { title: this.title(cur) }, curPlan: this.plan(cur), strInfo: nSets ? dn + ' of ' + curItems.length + ' done' : 'Start with any exercise', items,
 asking: s.ask, notAsking: !s.ask, askText: 'Finish with ' + dn + ' of ' + curItems.length + ' done?', keepGoing: () => set({ ask: false }), noSets: !nSets, finishBg: allDone ? GO : 'transparent', finishFg: nSets ? '#12161C' : '#5A6672', finishLabel: nSets ? 'Finish training' : 'No sets logged yet',
 askFinish: () => { if (nSets) allDone ? this.fin(finish, cur) : set({ ask: true }); }, finishStr: () => this.fin(finish, cur), doneCount: dn + ' of ' + curItems.length,
-ex: s.ex, last: prev ? 'Last time, ' + short(prev.day) + ': ' + prev.sets.map(setMini).join(', ') : 'First time', isBar: kind === 'bar', plates, perSide: per.length ? per.join(' + ') + ' kg' : 'Empty bar', w: s.w, r: s.r, setW: (ev) => set({ w: ev.target.value }), setR: (ev) => set({ r: ev.target.value }),
+ex: s.ex, last: prev ? 'Last time, ' + short(prev.day) + ': ' + setsText(prev.sets) : 'First time', isBar: kind === 'bar', plates, perSide: per.length ? per.join(' + ') + ' kg' : 'Empty bar', w: s.w, r: s.r, setW: (ev) => set({ w: ev.target.value }), setR: (ev) => set({ r: ev.target.value }),
 wUp: () => set({ w: String(w + step) }), wDown: () => set({ w: String(Math.max(minW, w - step)) }), rUp: () => set({ r: String(reps + 1) }), rDown: () => set({ r: String(Math.max(1, reps - 1)) }),
-setCols: (() => { const n = Math.max(item.sets, l.length) + (fullEx && !ed && l.length < 6 ? 1 : 0); return n > 4 ? 3 : n; })(), sets: Array.from({ length: Math.max(item.sets, l.length) }, (_, k) => { const y = l[k], now = !ed && k === l.length, sel = ed && s.si === k; return { label: 'Set ' + (k + 1), sel, text: y ? setMini(y) : now ? 'Now' : '–', bg: sel ? GO : y ? '#12161C' : now ? '#FFFFFF' : 'transparent', fg: sel ? '#12161C' : y ? '#FFFFFF' : now ? '#12161C' : '#4A5562', border: y || now ? '#12161C' : '#B9C2CB', tap: () => { if (y) set(sel ? { si: null } : { si: k, w: String(y.w), r: String(y.r) }); else set({ si: null }); } }; }).concat(fullEx && !ed && l.length < 6 ? [{ label: '+', text: 'Set', sel: false, bg: 'transparent', fg: '#12161C', border: '#12161C', tap: () => set({ sessions: upd(cur.id, { items: curItems.map((i) => i.n === s.ex ? { ...i, sets: l.length + 1 } : i) }), si: null }) }] : []),
+setCols: (() => { const n = Math.max(item.sets, l.length) + (fullEx && !ed && l.length < 6 ? 1 : 0); return n === 4 ? 2 : Math.min(3, n); })(), sets: Array.from({ length: Math.max(item.sets, l.length) }, (_, k) => { const y = l[k], now = !ed && k === l.length, sel = ed && s.si === k; return { label: 'Set ' + (k + 1), sel, text: y ? setMini(y) : now ? 'Now' : '–', bg: sel ? GO : y ? '#12161C' : now ? '#FFFFFF' : 'transparent', fg: sel ? '#12161C' : y ? '#FFFFFF' : now ? '#12161C' : '#4A5562', border: y || now ? '#12161C' : '#B9C2CB', tap: () => { if (y) set(sel ? { si: null } : { si: k, w: String(y.w), r: String(y.r) }); else set({ si: null }); } }; }).concat(fullEx && !ed && l.length < 6 ? [{ label: '+', text: 'Set', sel: false, bg: 'transparent', fg: '#12161C', border: '#12161C', tap: () => set({ sessions: upd(cur.id, { items: curItems.map((i) => i.n === s.ex ? { ...i, sets: l.length + 1 } : i) }), si: null }) }] : []),
 editing: ed, editNo: ed ? s.si + 1 : 0, delSet: () => putLog(l.filter((_, k) => k !== s.si), { si: null }), resting: rest > 0 && !ed, restText: mmss(rest), restMore: () => set({ restEnd: s.restEnd + 30000 }), restSkip: () => set({ restEnd: 0 }),
 doneLabel: setBad ? 'Enter weight and reps' : ed ? 'Save set ' + (s.si + 1) : fullEx ? 'Choose next exercise' : 'Set done', setBad, setBg: setBad ? OFF : GO, setDone: () => { if (setBad) return; const y = { w, r: Math.max(1, reps) }; if (ed) putLog(l.map((x, k) => k === s.si ? y : x), { si: null }); else if (fullEx) set({ scr: 'strength' }); else putLog([...l, y], { restEnd: Date.now() + 90000, now: Date.now() }); },
 d, dKm: typeD('km'), dMin: typeD('min'), dSec: typeD('sec'), dNote: typeD('note'), dLen: typeD('lengths'), dRounds: typeD('rounds'), dExtra: typeD('extra'), dUp: () => setD({ km: String(r1(km + 0.5)) }), dDown: () => setD({ km: String(Math.max(0.5, r1(km - 0.5))) }),
@@ -241,6 +245,6 @@ askRestore: !!s.restoring, noAsk: !s.restoring, restoreBad: !!s.restoring && !s.
 todayDate: longDate(TODAY)
 };
 }
-fin(finish, cur) { const n = this.setsOf(cur), vol = Math.round(n.reduce((a, x) => a + x.w * x.r, 0)); finish({ dur: cur.res ? cur.res.dur : cur.began && dayOf(cur.began) === cur.day ? Math.min(14400, Math.max(60, Math.round(((cur.ended || cur.began) - cur.began) / 1000))) : 0 }, n.length + (n.length === 1 ? ' set' : ' sets'), vol ? vol.toLocaleString('en') + ' kg lifted' : 'Bodyweight training'); }
+fin(finish, cur) { const n = this.setsOf(cur); finish({ dur: cur.res ? cur.res.dur : cur.began && dayOf(cur.began) === cur.day ? Math.min(14400, Math.max(60, Math.round(((cur.ended || cur.began) - cur.began) / 1000))) : 0 }, n.length + (n.length === 1 ? ' set' : ' sets'), this.perExercise(cur).join('\n')); }
 render() { return view(this.renderVals()); }
 }
