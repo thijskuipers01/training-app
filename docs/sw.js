@@ -1,4 +1,5 @@
-const V='training-35ad870901',FILES=['./','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
-self.addEventListener('install',(e)=>e.waitUntil(caches.open(V).then((c)=>c.addAll(FILES.map((f)=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
-self.addEventListener('activate',(e)=>e.waitUntil(caches.keys().then((k)=>Promise.all(k.filter((x)=>x.startsWith('training-')&&x!==V).map((x)=>caches.delete(x)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',(e)=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;e.respondWith(caches.open(V).then((c)=>c.match(e.request.mode==='navigate'?'./':e.request,{ignoreSearch:true})).then((r)=>r||fetch(e.request)));});
+const A='training-438973b09a',B='training-big-e20b084bab',SMALL=['./','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'],BIG=["foods.json","scan.js","zxing_reader.wasm"];
+const fill=(name,files)=>caches.open(name).then((c)=>Promise.all(files.map((f)=>(name===B?c.match(f):Promise.resolve()).then((r)=>r||fetch(new Request(f,{cache:'reload'})).then((r)=>{if(!r.ok)throw Error(f);return c.put(f,r);})))));
+self.addEventListener('install',(e)=>e.waitUntil(Promise.all([fill(A,SMALL),fill(B,BIG)]).then(()=>self.skipWaiting())));
+self.addEventListener('activate',(e)=>e.waitUntil(caches.keys().then((k)=>Promise.all(k.filter((x)=>x.startsWith('training-')&&x!==A&&x!==B).map((x)=>caches.delete(x)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',(e)=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;const q=e.request.mode==='navigate'?'./':e.request;e.respondWith(Promise.all([A,B].map((n)=>caches.open(n).then((c)=>c.match(q,{ignoreSearch:true})))).then(([a,b])=>a||b||fetch(e.request)));});

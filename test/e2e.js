@@ -7,7 +7,7 @@ let bad=0;const ok=(n,c,x)=>{if(!c)bad++;console.log(c?'ok  ':'FAIL',n,c?'':x??'
 const b=await chromium.launch();const ctx=await b.newContext({...devices['iPhone 14'],permissions:['clipboard-read','clipboard-write'],acceptDownloads:true,timezoneId:'Europe/Amsterdam'});
 const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&errs.push(m.text()));
 const tap=(n,o={})=>p.getByRole('button',{name:n,exact:o.exact??true}).nth(o.i||0).click({timeout:4000});const has=async t=>(await p.locator('#app').innerText()).includes(t);const shot=n=>p.screenshot({path:S+n+'.png'});
-await p.goto(URL);ok('starts empty',await has('Add your first training'));ok('no food or agenda yet',!(await has('kcal'))&&!(await has('Agenda')));await shot('1first');
+await p.goto(URL);ok('starts empty',await has('Add your first training'));ok('no watch button or agenda',!(await has('Watch'))&&!(await has('Agenda')));await shot('1first');
 // strength
 await tap('Add your first training');await tap('Strength');await p.getByLabel('Training name').fill('Leg day');for(const n of ['Back squat','Leg press'])await tap(n);
 await p.getByLabel('Find or add an exercise').fill('Sled push');await tap('Add "Sled push"');await shot('2plan');await tap('Start now');ok('first time',await has('first time'));
@@ -15,8 +15,7 @@ await p.getByRole('button',{name:/Leg press/}).click();await p.getByLabel('Weigh
 await p.reload();ok('resumes mid-workout',await has('Leg press')&&await has('100×10'));
 await tap('All exercises');await p.getByRole('button',{name:/Back squat/}).click();await tap('More weight');await tap('Set done');await tap('All exercises');await tap('Finish training');ok('asks',await has('Finish with 0 of 3 done?'));await tap('Finish');ok('result',await has('3 sets')&&await has('kg lifted'));await shot('4done');
 // run yesterday, unplanned
-await tap('Week');await p.getByRole('button',{name:/Add training on Monday/}).click();await tap('Run');await tap('Log result');await p.evaluate(()=>navigator.clipboard.writeText('Hardlopen\n5,21 km\n0:28:14'));await tap('Paste from Apple Watch');await p.waitForTimeout(300);ok('watch paste',await p.getByLabel('Distance in km').inputValue()==='5.21'&&await p.getByLabel('Minutes').inputValue()==='28');ok('pace',await has('5:25 per km'));
-await p.evaluate(()=>navigator.clipboard.writeText('hello'));await tap('Paste from Apple Watch');await p.waitForTimeout(300);ok('watch paste refuses rubbish',await has('No distance or time found'));await shot('5run');await tap('Save run');ok('run saved',await has('28:14'));
+await tap('Week');await p.getByRole('button',{name:/Add training on Monday/}).click();await tap('Run');await tap('Log result');await p.getByLabel('Distance in km').fill('5,21');await p.getByLabel('Minutes').fill('28');await p.getByLabel('Seconds').fill('14');ok('pace',await has('5:25 per km'));await shot('5run');await tap('Save run');ok('run saved',await has('28:14'));
 // next week plan swim, crossfit today
 await tap('Next week');ok('next week empty',await has('Nothing planned'));await p.getByRole('button',{name:/Add training on Wednesday/}).click();await tap('Swim');await tap('Save plan');ok('planned',await has('Swim saved for Wednesday'));
 await tap('Today');await tap('Add a training');await tap('CrossFit');await p.getByRole('button',{name:/Cindy/}).click();await tap('Start now');await tap('Start timer');await tap('Round done');await tap('Round done');await p.waitForTimeout(1600);await p.reload();await p.waitForTimeout(700);const c=await p.getByRole('timer').innerText();ok('timer survives reload',/^19:5/.test(c),c);await shot('6amrap');await tap('Stop');await tap('Save 2 rounds');

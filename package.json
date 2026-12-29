@@ -2,7 +2,17 @@
   "name": "training-app",
   "private": true,
   "type": "commonjs",
-  "scripts": { "build": "node build.mjs", "test": "node test/e2e.js && node test/regress.js" },
-  "dependencies": { "preact": "11.3.0" },
-  "devDependencies": { "esbuild": "0.28.2", "@fontsource/barlow": "6.0.1", "@fontsource/barlow-condensed": "6.0.1" }
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/e2e.js && node test/regress.js && node test/food.js"
+  },
+  "dependencies": {
+    "preact": "11.3.0",
+    "zxing-wasm": "^3.1.9"
+  },
+  "devDependencies": {
+    "@fontsource/barlow": "6.0.1",
+    "@fontsource/barlow-condensed": "6.0.1",
+    "esbuild": "0.28.2"
+  }
 }

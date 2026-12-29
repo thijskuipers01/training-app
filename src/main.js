@@ -1,14 +1,15 @@
 import { h, render } from 'preact';
 import { App } from './app.js';
+import { makeIndex } from './food.js';
 
 const KEY = 'training-v1';
 // Everything worth keeping. Screens and half-typed results are kept too, so a workout survives the iPhone closing the app.
-const KEEP = ['sessions', 'own', 'water', 'weights', 'showBw', 'backed', 'clocks', 'drafts', 'restEnd', 'scr', 'tab', 'back', 'curId', 'ex', 'w', 'r', 'si', 'd', 'f', 'q', 'order', 'bkey'];
-const DATA = ['sessions', 'own', 'water', 'weights', 'showBw'];
+const KEEP = ['sessions', 'own', 'water', 'weights', 'showBw', 'backed', 'clocks', 'drafts', 'restEnd', 'scr', 'tab', 'back', 'curId', 'ex', 'w', 'r', 'si', 'd', 'f', 'q', 'order', 'bkey', 'eaten', 'foods', 'kcalGoal', 'proteinGoal', 'showKcal', 'foodDay', 'meal'];
+const DATA = ['sessions', 'own', 'water', 'weights', 'showBw', 'eaten', 'foods', 'kcalGoal', 'proteinGoal', 'showKcal'];
 const pick = (s, keys) => Object.fromEntries(keys.map((k) => [k, s[k]]));
 let last = null, current = null, broken = null;
 
-const SPORTS = ['strength', 'run', 'swim', 'crossfit'], SCREENS = ['today', 'week', 'sport', 'setup', 'strength', 'log', 'runlog', 'swimlog', 'wod', 'progress', 'best', 'settings'];
+const SPORTS = ['strength', 'run', 'swim', 'crossfit'], SCREENS = ['today', 'week', 'sport', 'setup', 'strength', 'log', 'runlog', 'swimlog', 'wod', 'food', 'addfood', 'progress', 'best', 'settings'];
 const obj = (x) => x && typeof x === 'object' && !Array.isArray(x) ? x : {}, list = (x) => Array.isArray(x) ? x : [], n0 = (x, d = 0) => Number.isFinite(+x) ? +x : d;
 const valid = (x) => !!x && Array.isArray(x.sessions);
 // Fills in anything missing, so odd or older data can never blank the app. Used for loading and restoring.
@@ -24,7 +25,9 @@ function clean(x) {
     if (y.done) { const r = obj(s.res), ok = y.sport === 'strength' ? true : y.sport === 'run' ? r.avg > 0 || r.t > 0 : y.sport === 'swim' ? r.t > 0 : r.t > 0 || r.rounds >= 0; if (ok) y.res = y.sport === 'strength' ? { dur: n0(r.dur) } : r; else { y.done = false; delete y.res; } }
     return y;
   });
-  return { ...x, sessions, own: list(x.own).filter((o) => o && typeof o.n === 'string'), water: obj(x.water), weights: list(x.weights).filter((w) => w && Number.isFinite(w.d) && w.v > 0), showBw: x.showBw !== false, clocks: obj(x.clocks), drafts: obj(x.drafts), restEnd: n0(x.restEnd), backed: n0(x.backed) };
+  const foods = Object.fromEntries(Object.entries(obj(x.foods)).filter(([, f]) => f && typeof f.n === 'string' && Number.isFinite(+f.k)).map(([k, f]) => [k, { n: f.n, k: n0(f.k), p: n0(f.p), c: n0(f.c), f: n0(f.f), u: ['g', 'ml', 'portion'].includes(f.u) ? f.u : 'g', b: n0(f.b, 100) || 100, g: n0(f.g, 100) || 100 }]));
+  const eaten = list(x.eaten).filter((e) => e && Number.isFinite(e.d) && e.m >= 0 && e.m < 4 && foods[e.f] && Number.isFinite(e.g));
+  return { ...x, foods, eaten, kcalGoal: n0(x.kcalGoal, 2400) || 2400, proteinGoal: n0(x.proteinGoal, 130) || 130, showKcal: x.showKcal !== false, sessions, own: list(x.own).filter((o) => o && typeof o.n === 'string'), water: obj(x.water), weights: list(x.weights).filter((w) => w && Number.isFinite(w.d) && w.v > 0), showBw: x.showBw !== false, clocks: obj(x.clocks), drafts: obj(x.drafts), restEnd: n0(x.restEnd), backed: n0(x.backed) };
 }
 let damaged = false;
 function load() {
@@ -35,10 +38,10 @@ function load() {
   const idle = Date.now() - (x.at || 0) > 3 * 36e5;
   x = clean(x); delete x.at;
   if (idle || !SCREENS.includes(x.scr)) {
-    ['scr', 'tab', 'back', 'si', 'f', 'q', 'order', 'restEnd'].forEach((k) => delete x[k]);
+    ['scr', 'tab', 'back', 'si', 'f', 'q', 'order', 'restEnd', 'foodDay', 'meal'].forEach((k) => delete x[k]);
     x.sessions = x.sessions.filter((s) => !s.temp || Object.values(s.log || {}).some((l) => l.length) || x.drafts[s.id]).map((s) => ({ ...s, temp: false }));
   }
-  ['f', 'order', 'd', 'tab', 'back', 'q', 'bkey', 'w', 'r', 'ex'].forEach((k) => { if (x[k] === null || x[k] === undefined) delete x[k]; });
+  ['f', 'order', 'd', 'tab', 'back', 'q', 'bkey', 'w', 'r', 'ex', 'foodDay', 'meal'].forEach((k) => { if (x[k] === null || x[k] === undefined) delete x[k]; });
   return x;
 }
 let skip = false;
@@ -58,8 +61,26 @@ async function backup() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); return true;
 }
 async function readFile(file) { try { const x = JSON.parse(await file.text()); return { data: x && x.app === 'training' && valid(x) ? clean(x) : null }; } catch (e) { return { data: null }; } }
-function restore(x) { const s = { own: [], water: {}, weights: [], showBw: true, ...pick(x, DATA.filter((k) => x[k] !== undefined)), clocks: {}, drafts: {}, backed: Date.parse(x.saved) || 0 }; start(s); }
-const paste = async () => { try { return await navigator.clipboard.readText(); } catch (e) { return null; } };
+function restore(x) { const s = { own: [], water: {}, weights: [], showBw: true, eaten: [], foods: {}, ...pick(x, DATA.filter((k) => x[k] !== undefined)), clocks: {}, drafts: {}, backed: Date.parse(x.saved) || 0 }; start(s); }
+
+// Barcodes: the camera reader is loaded when first needed.
+let scanner = null, scanWant = 0;
+const loadScanner = () => scanner || (scanner = new Promise((ok, no) => { const t = document.createElement('script'); t.src = 'scan.js'; t.onload = () => ok(window.barcodeScan); t.onerror = () => { scanner = null; no(new Error('load')); }; document.head.append(t); }));
+async function scanStart(found, say) {
+  const me = ++scanWant;
+  try { const s = await loadScanner(), v = document.getElementById('camera'); if (me === scanWant && v) await s.start(v, found); } catch (e) {
+    if (me === scanWant) say(e.name === 'NotAllowedError' ? 'The app may not use the camera. Type the number under the barcode instead.' : 'The camera did not start. Type the number under the barcode instead.');
+  }
+}
+function scanStop() { scanWant++; if (scanner) scanner.then((s) => s.stop()).catch(() => {}); }
+async function lookup(code) {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 12000);
+  try {
+    const r = await fetch('https://world.openfoodfacts.org/api/v2/product/' + code + '.json?app_name=training-app&fields=product_name,product_name_nl,brands,nutriments,serving_quantity,product_quantity_unit', { signal: stop.signal });
+    if (r.status === 404) return {}; if (!r.ok) return { offline: true };
+    const x = await r.json(); return { product: x.product || null };
+  } catch (e) { return { offline: true }; } finally { clearTimeout(t); }
+}
 
 // Screen stays on while a timer runs; a beep when it ends.
 let lock = null, wanting = false, sound = null, beepAt = 0, beepT = 0;
@@ -75,7 +96,10 @@ const unlock = () => { const A = window.AudioContext || window.webkitAudioContex
 ['touchend', 'click'].forEach((k) => document.addEventListener(k, unlock));
 
 const el = document.getElementById('app'); let round = 0;
-function start(saved) { last = null; render(h(App, { key: ++round, saved, onChange: save, onTimers: timers, onBackup: backup, onRead: readFile, onRestore: restore, onPaste: paste }), el); }
+let index = null, props = null;
+function draw() { render(h(App, { key: round, saved: props, onChange: save, onTimers: timers, onBackup: backup, onRead: readFile, onRestore: restore, scanStart, scanStop, onLookup: lookup, index }), el); }
+function start(saved) { last = null; round++; props = saved; draw(); }
+fetch('foods.json').then((r) => r.json()).then((x) => { index = makeIndex(x); draw(); }).catch(() => {});
 start(load());
 if (damaged) alertBar('Your saved data was damaged, so the app started empty. Restore your last backup in Settings.');
 // The same app open in a second tab: take over what was saved there.

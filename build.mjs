@@ -12,11 +12,12 @@ const val=(s,sc)=>{const w=s.match(/^\{\{([^}]+)\}\}$/);if(w)return ref(w[1],sc)
 const kids=(k,sc)=>k.map(n=>gen(n,sc)).join(',');
 function gen(n,sc){if(typeof n==='string'){return n.split(/(\{\{[^}]+\}\})/).filter(Boolean).map(x=>x.startsWith('{{')?val(x,sc):JSON.stringify(x.replace(/&amp;/g,'&'))).join(',')}
  if(n.t==='sc-if')return `(${val(n.a.value,sc)})?h(F,null,${kids(n.k,sc)}):null`;
- if(n.t==='sc-for')return `h(F,null,${val(n.a.list,sc)}.map((${n.a.as},i)=>h(F,{key:i},${kids(n.k,[...sc,n.a.as])})))`;
+ if(n.t==='sc-for')return `h(F,null,${val(n.a.list,sc)}.map((${n.a.as},_n)=>h(F,{key:_n},${kids(n.k,[...sc,n.a.as])})))`;
  const at=Object.entries(n.a).map(([k,x])=>JSON.stringify(k==='onChange'&&n.a.type!=='file'?'onInput':k)+':'+val(x,sc)).join(',');
  return `h(${JSON.stringify(n.t)},{${at}}${n.k.length?','+kids(n.k,sc):''})`}
 fs.writeFileSync('src/view.js',`// Made from view.html by build.mjs\nimport{h,Fragment as F}from'preact';\nexport const view=(v)=>h(F,null,${kids(root.k,[])});\n`);
 const js=buildSync({entryPoints:['src/main.js'],bundle:true,minify:true,write:false,format:'iife',target:'safari16'}).outputFiles[0].text;
+fs.mkdirSync('docs',{recursive:true});buildSync({entryPoints:['src/scan.js'],bundle:true,minify:true,format:'iife',globalName:'barcodeScan',target:'safari16',outfile:'docs/scan.js',define:{'import.meta.url':'document.baseURI'}});fs.copyFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm','docs/zxing_reader.wasm');
 const font=(f,w)=>`@font-face{font-family:'${f==='barlow'?'Barlow':'Barlow Condensed'}';font-weight:${w};font-display:swap;src:url(data:font/woff2;base64,${fs.readFileSync(`node_modules/@fontsource/${f}/files/${f}-latin-${w}-normal.woff2`).toString('base64')}) format('woff2')}`;
 const css=[500,600,700].map(w=>font('barlow',w)).join('')+font('barlow-condensed',700)+`html,body{margin:0;height:100%;background:#E9EDF1;overscroll-behavior:none;-webkit-text-size-adjust:100%}#app{height:100dvh}button,a,label,input{touch-action:manipulation;-webkit-tap-highlight-color:transparent}button{-webkit-user-select:none;user-select:none}input,textarea{-webkit-appearance:none;appearance:none}button:active{opacity:.7}:focus-visible{outline:3px solid #1D4FB8;outline-offset:2px}::-webkit-scrollbar{display:none}`;
 const NAME='Training';
@@ -24,9 +25,11 @@ const html=`<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<
 fs.mkdirSync('docs',{recursive:true});fs.writeFileSync('docs/index.html',html);
 fs.writeFileSync('docs/manifest.webmanifest',JSON.stringify({name:NAME,short_name:NAME,start_url:'./',scope:'./',display:'standalone',background_color:'#E9EDF1',theme_color:'#E9EDF1',icons:[192,512].map(n=>({src:`icon-${n}.png`,sizes:`${n}x${n}`,type:'image/png'}))},null,1));
 const ver=crypto.createHash('sha1').update(html).digest('hex').slice(0,10);
-fs.writeFileSync('docs/sw.js',`const V='training-${ver}',FILES=['./','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
-self.addEventListener('install',(e)=>e.waitUntil(caches.open(V).then((c)=>c.addAll(FILES.map((f)=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
-self.addEventListener('activate',(e)=>e.waitUntil(caches.keys().then((k)=>Promise.all(k.filter((x)=>x.startsWith('training-')&&x!==V).map((x)=>caches.delete(x)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',(e)=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;e.respondWith(caches.open(V).then((c)=>c.match(e.request.mode==='navigate'?'./':e.request,{ignoreSearch:true})).then((r)=>r||fetch(e.request)));});
+const BIG=['foods.json','scan.js','zxing_reader.wasm'],hb=crypto.createHash('sha1');BIG.forEach(f=>hb.update(fs.readFileSync('docs/'+f)));const big=hb.digest('hex').slice(0,10);
+fs.writeFileSync('docs/sw.js',`const A='training-${ver}',B='training-big-${big}',SMALL=['./','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'],BIG=${JSON.stringify(BIG)};
+const fill=(name,files)=>caches.open(name).then((c)=>Promise.all(files.map((f)=>(name===B?c.match(f):Promise.resolve()).then((r)=>r||fetch(new Request(f,{cache:'reload'})).then((r)=>{if(!r.ok)throw Error(f);return c.put(f,r);})))));
+self.addEventListener('install',(e)=>e.waitUntil(Promise.all([fill(A,SMALL),fill(B,BIG)]).then(()=>self.skipWaiting())));
+self.addEventListener('activate',(e)=>e.waitUntil(caches.keys().then((k)=>Promise.all(k.filter((x)=>x.startsWith('training-')&&x!==A&&x!==B).map((x)=>caches.delete(x)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',(e)=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;const q=e.request.mode==='navigate'?'./':e.request;e.respondWith(Promise.all([A,B].map((n)=>caches.open(n).then((c)=>c.match(q,{ignoreSearch:true})))).then(([a,b])=>a||b||fetch(e.request)));});
 `);
 fs.writeFileSync('docs/.nojekyll','');console.log('built',ver,Math.round(html.length/1024)+' KB');
