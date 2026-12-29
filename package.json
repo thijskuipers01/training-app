@@ -1,0 +1,8 @@
+{
+  "name": "training-app",
+  "private": true,
+  "type": "commonjs",
+  "scripts": { "build": "node build.mjs", "test": "node test/e2e.js && node test/regress.js" },
+  "dependencies": { "preact": "11.3.0" },
+  "devDependencies": { "esbuild": "0.28.2", "@fontsource/barlow": "6.0.1", "@fontsource/barlow-condensed": "6.0.1" }
+}
