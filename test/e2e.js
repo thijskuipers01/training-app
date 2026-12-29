@@ -21,7 +21,7 @@ await tap('Next week');ok('next week empty',await has('Nothing planned'));await 
 await tap('Today');await tap('Add a training');await tap('CrossFit');await p.getByRole('button',{name:/Cindy/}).click();await tap('Start now');await tap('Start timer');await tap('Round done');await tap('Round done');await p.waitForTimeout(1600);await p.reload();await p.waitForTimeout(700);const c=await p.getByRole('timer').innerText();ok('timer survives reload',/^19:5/.test(c),c);await shot('6amrap');await tap('Stop');await tap('Save 2 rounds');
 // progress
 await tap('Progress');ok('bests',await has('Leg press')&&await has('100 kg × 10')&&await has('5.2 km run'));await p.getByLabel('Body weight in kg').fill('78,5');await shot('7progress');await p.getByRole('button',{name:/Leg press/}).click();await shot('8best');await tap('Back');
-await tap('Today');await tap('One glass more');await tap('Settings');await shot('9settings');
+await tap('Today');for(let i=0;i<5;i++)await tap('250 ml more');ok('water in litres',await has('1.25 litres'));await tap('Settings');await shot('9settings');
 const dl=p.waitForEvent('download');await tap('Save a backup');const f=await dl;await f.saveAs('/tmp/b.json');ok('backup noted',await has('Last backup: today'));const bk=JSON.parse(fs.readFileSync('/tmp/b.json'));ok('backup content',bk.sessions.length===4&&bk.weights[0].v===78.5,JSON.stringify(bk).slice(0,300));
 // offline
 await p.evaluate(()=>navigator.serviceWorker.ready);await p.waitForTimeout(800);srv.close();srv.closeAllConnections();await p.goto(URL);ok('works offline',await has('Settings'),await p.locator('#app').innerText());
