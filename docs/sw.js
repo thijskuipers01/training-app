@@ -1,4 +1,4 @@
-const A='training-a9eb9ef76b',B='training-big-e20b084bab',SMALL=['./','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'],BIG=["foods.json","scan.js","zxing_reader.wasm"];
+const A='training-6b5a1a1341',B='training-big-e20b084bab',SMALL=['./','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'],BIG=["foods.json","scan.js","zxing_reader.wasm"];
 const fill=(name,files)=>caches.open(name).then((c)=>Promise.all(files.map((f)=>(name===B?c.match(f):Promise.resolve()).then((r)=>r||fetch(new Request(f,{cache:'reload'})).then((r)=>{if(!r.ok)throw Error(f);return c.put(f,r);})))));
 self.addEventListener('install',(e)=>e.waitUntil(Promise.all([fill(A,SMALL),fill(B,BIG)]).then(()=>self.skipWaiting())));
 self.addEventListener('activate',(e)=>e.waitUntil(caches.keys().then((k)=>Promise.all(k.filter((x)=>x.startsWith('training-')&&x!==A&&x!==B).map((x)=>caches.delete(x)))).then(()=>self.clients.claim())));

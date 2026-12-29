@@ -1,5 +1,6 @@
 import { Component } from 'preact';
 import { view } from './view.js';
+import { request, toRows, goodLink } from './calendar.js';
 import { MEALS, foodVals, fromOff, mealNow } from './food.js';
 const SPORT = {
 strength: { name: 'Strength', color: '#12161C', icon: 'M4 9v6M7 6v12M17 6v12M20 9v6M7 12h10' },
@@ -41,27 +42,51 @@ const LIB = [['Bench press', 'bar'], ['Incline bench press', 'bar'], ['Dumbbell 
 // 5.03 km counts as a 5 km run; 5.4 km does not.
 const runName = (km) => (Math.abs(km - Math.round(km)) <= km * 0.02 && km >= 1 ? Math.round(km) : Math.round(km * 10) / 10) + ' km';
 const guessKind = (n) => /barbell|squat|deadlift/i.test(n) ? 'bar' : /dumbbell|kettlebell|curl|raise/i.test(n) ? 'dumbbell' : /up$|ups$|dip|body/i.test(n) ? 'body' : 'machine';
+const NOCAL = { url: '', events: [], at: 0, sent: '', err: '' };
 export class App extends Component {
 constructor(props) {
 super(props);
 const keep = props.saved || {}, lib = [...LIB, ...(keep.own || [])];
 this.state = {
 scr: 'today', tab: 'today', back: 'today', week: weekNow(), sessions: [], curId: 0, ex: '', w: '20', r: '10', si: null, restEnd: 0, q: '', clocks: {}, drafts: {},
-water: {}, weights: [], showBw: true, backed: 0, showKcal: true, kcalGoal: 2400, proteinGoal: 130, eaten: [], foods: {}, foodDay: TODAY, meal: mealNow(), ptab: 'Training', allB: false, bkey: '', f: this.blank('run', TODAY), order: lib.map((e) => e.n), d: {},
+water: {}, weights: [], showBw: true, backed: 0, cal: { ...NOCAL }, showKcal: true, kcalGoal: 2400, proteinGoal: 130, eaten: [], foods: {}, foodDay: TODAY, meal: mealNow(), ptab: 'Training', allB: false, bkey: '', f: this.blank('run', TODAY), order: lib.map((e) => e.n), d: {},
 ...keep, own: keep.own || [], lib, now: Date.now(), toast: '', trash: null, won: null, ask: false, bwText: null, restoring: null,
-agenda: false, synced: '', scanning: false, scanMsg: '', code: '', quickOpen: false, qa: {}, amt: null, openFood: '', macros: false, fq: '', pw: weekNow()
+calLink: '', calMsg: '', calBusy: false, scanning: false, scanMsg: '', code: '', quickOpen: false, qa: {}, amt: null, openFood: '', macros: false, fq: '', pw: weekNow()
 };
 }
 componentDidMount() {
 let day = dayNow();
 const turn = () => { const n = dayNow(); if (n !== day) { const old = day; day = n; this.setState((s) => ({ foodDay: s.foodDay === old && s.scr !== 'addfood' ? n : s.foodDay })); } };
-this.wake = () => { turn(); this.setState({ now: Date.now() }); };
+this.wake = () => { if (document.visibilityState === 'visible') this.syncSoon(300); turn(); this.setState({ now: Date.now() }); };
 this.tick = setInterval(() => { turn(); const s = this.state; if (s.restEnd || Object.values(s.clocks).some((c) => c.on) || dayNow() !== TODAY) this.setState({ now: Date.now() }); }, 500);
 document.addEventListener('visibilitychange', this.wake);
 this.after();
 }
 componentDidUpdate() { this.after(); }
-after() { this.props.onChange(this.state); this.props.onTimers(this.timers()); const on = this.state.scr === 'addfood' && this.state.scanning; if (on !== this.camera) { this.camera = on; if (on) this.props.scanStart((c) => this.onCode(c), (m) => this.setState({ scanMsg: m })); else this.props.scanStop(); } }
+connect() {
+const url = this.state.calLink.trim();
+if (!goodLink(url)) return this.setState({ calMsg: 'This is not the right link. It starts with https://script.google.com/macros/s/ and ends with /exec.' });
+this.setState({ calMsg: '', calBusy: true });
+this.sync(url);
+}
+// Sends the planned trainings and gets the appointments back. Runs by itself after a change and when the app opens.
+async sync(fresh) {
+const url = fresh || this.state.cal.url; if (!url) return;
+if (this.syncing) { this.again = true; return; }
+this.syncing = true; this.setState({ calBusy: true });
+const body = request(this, this.state.sessions, TODAY, at), sent = JSON.stringify(body.trainings), x = await this.props.onCalendar(url, body);
+this.syncing = false;
+this.setState((s) => {
+if (!fresh && s.cal.url !== url) return { calBusy: false };
+if (x.ok) return { calBusy: false, calLink: '', calMsg: '', cal: { url, events: toRows(x.events, dayOf), at: Date.now(), sent, err: '' } };
+return fresh ? { calBusy: false, calMsg: x.error } : { calBusy: false, cal: { ...s.cal, err: 'Not synced. ' + x.error } };
+});
+if (this.again) { this.again = false; this.sync(); }
+}
+syncSoon(wait) { clearTimeout(this.soon); this.soon = setTimeout(() => { const s = this.state; if (s.cal.url && (Date.now() - s.cal.at > 6e5 || JSON.stringify(request(this, s.sessions, TODAY, at).trainings) !== s.cal.sent)) this.sync(); }, wait); }
+after() {
+if (this.seen !== this.state.sessions) { this.syncSoon(this.seen ? 3000 : 300); this.seen = this.state.sessions; }
+ this.props.onChange(this.state); this.props.onTimers(this.timers()); const on = this.state.scr === 'addfood' && this.state.scanning; if (on !== this.camera) { this.camera = on; if (on) this.props.scanStart((c) => this.onCode(c), (m) => this.setState({ scanMsg: m })); else this.props.scanStop(); } }
 // What the phone should do right now: keep the screen on, and beep when a timer ends.
 timers() {
 const s = this.state, now = Date.now(), out = [];
@@ -69,7 +94,7 @@ if (s.restEnd && s.restEnd > now) out.push(s.restEnd);
 Object.entries(s.clocks).forEach(([id, c]) => { if (!c.on) return; const x = s.sessions.find((y) => y.id === +id), cap = x && this.wodOf(x).cap; out.push(cap ? c.on + (cap * 60 - c.base) * 1000 : Infinity); });
 return out.filter((t) => t > now);
 }
-componentWillUnmount() { clearInterval(this.tick); document.removeEventListener('visibilitychange', this.wake); }
+componentWillUnmount() { clearTimeout(this.soon); clearInterval(this.tick); document.removeEventListener('visibilitychange', this.wake); }
 blank(sport, day) { return { id: 0, sport, day, time: day === TODAY ? clockNow() : '18:00', title: '', items: [], kind: 'Easy', km: '5', reps: 6, dist: 400, pool: 25, lengths: 40, wod: 'Fran', ownName: '', desc: '', type: 'For time', cap: '12' }; }
 wodOf(s) { return WODS[s.wod] || { type: s.type || 'For time', text: s.desc || 'Your own workout', cap: s.type === 'AMRAP' ? num(s.cap) || 12 : 0 }; }
 title(s) { return s.sport === 'run' ? (s.kind === 'Intervals' ? 'Interval run' : s.kind === 'Race' ? 'Race' : s.kind + ' run') : s.sport === 'swim' ? 'Swim' : s.sport === 'crossfit' ? (s.wod === 'own' ? s.ownName || 'Own workout' : s.wod) : s.title || 'Strength'; }
@@ -126,7 +151,7 @@ TODAY = dayNow();
 const s = this.state, set = (o) => this.setState(o), CW = weekNow();
 const on = (b) => b ? { on: true, bg: '#12161C', fg: '#FFFFFF' } : { on: false, bg: '#FFFFFF', fg: '#12161C' };
 const chips = (list, cur, fn) => list.map((n) => ({ name: n, ...on(n === cur), pick: () => fn(n) }));
-const events = [];
+const events = s.cal.url ? s.cal.events : [];
 const prog = (x) => (x.items || []).filter((i) => ((x.log || {})[i.n] || []).length >= i.sets).length;
 const begun = (x) => x.sport === 'strength' ? this.setsOf(x).length > 0 : !!s.clocks[x.id];
 const view = (x) => ({ isS: true, isE: false, title: this.title(x), detail: x.done ? this.result(x) : this.plan(x), time: x.time, line: x.done ? 'Done: ' + this.result(x) : x.time + ', ' + this.plan(x), action: x.sport === 'run' ? 'Log run' : x.sport === 'swim' ? 'Log swim' : !begun(x) ? 'Start' : x.sport === 'strength' ? 'Continue, ' + prog(x) + ' of ' + x.items.length + ' done' : 'Continue', color: SPORT[x.sport].color, dark: x.sport === 'strength' ? '#4A5562' : SPORT[x.sport].color, icon: SPORT[x.sport].icon, open: () => this.openSession(x, x.day > TODAY && !x.done) });
@@ -194,20 +219,20 @@ const inside = ['strength', 'runlog', 'swimlog', 'wod'].includes(s.back) && (f.d
 const wtr = s.water[TODAY] || 0, lastW = [...s.weights].sort((a, b) => a.d - b.d).pop();
 const fv = foodVals(this, s, set, { TODAY, CW, DAYS, at, short, longDate, weekName, on, GO });
 const setupBad = f.sport === 'strength' ? !f.items.length : f.sport === 'run' && f.kind !== 'Intervals' ? !num(f.km) : false, fw = Math.floor(f.day / 7);
-const busyEv = evDay(f.day), clash = busyEv.find((e) => mins(f.time) < mins(e.end) && mins(f.time) + 60 > mins(e.time));
+const busyEv = evDay(f.day).filter((e) => !e.all), clash = busyEv.find((e) => mins(f.time) < mins(e.end) && mins(f.time) + 60 > mins(e.time));
 const timeNow = () => { const x = new Date(); return x.getHours() + ':' + String(x.getMinutes()).padStart(2, '0'); };
 return {
 ...fv, is, tc, go, tabs: is.today || is.week || is.food || is.progress, toast: s.toast, canUndo: !!s.trash, undoDelete: () => set({ sessions: [...s.sessions.filter((x) => x.id !== s.trash.id), s.trash], trash: null, toast: 'Training restored' }), hasWon: !!s.won, won: s.won || {}, closeWon: () => set({ won: null }),
 goBack: () => set({ scr: s.scr === 'sport' ? s.tab : s.back }), goHome: leave,
 todayNext: [...byDay(TODAY - 1).filter((x) => !x.done && begun(x)), ...td.filter((x) => !x.done)].map(view), todayDone: td.filter((x) => x.done).map(view), hasDone: td.some((x) => x.done), noneToday: !td.length, noneBg: s.sessions.length ? 'transparent' : GO, noneLabel: s.sessions.length ? 'Add a training' : 'Add your first training',
-todayEvents: evDay(TODAY), hasEvents: evDay(TODAY).length > 0,
+todayEvents: evDay(TODAY).map((e) => ({ ...e, time: e.time || 'All day' })).sort((a, b) => (a.all ? '' : a.time) < (b.all ? '' : b.time) ? -1 : 1), hasEvents: evDay(TODAY).length > 0,
 waterText: wtr < 4 ? wtr * 250 + ' ml' : wtr / 4 + (wtr === 4 ? ' litre' : ' litres'), waterUp: () => set({ water: { ...s.water, [TODAY]: wtr + 1 } }), waterDown: () => set({ water: { ...s.water, [TODAY]: Math.max(0, wtr - 1) } }),
 weekTitle: weekName(s.week), weekInfo: wk.length ? wkDone.length + ' of ' + wk.length + ' trainings done' : 'Nothing planned', weekPrev: () => set({ week: s.week - 1, toast: '', won: null }), weekNext: () => set({ week: s.week + 1, toast: '', won: null }), weekDays,
 addDay: longDate(f.day), sports: [...Object.keys(SPORT).map((k) => ({ ...SPORT[k], pick: () => set({ scr: 'setup', back: 'sport', f: this.blank(k, f.day), q: '', order: s.lib.map((x) => x.n) }) })), ...(s.addFood === true ? [{ name: 'Food', color: '#5A6672', icon: FOODICON, pick: () => fv.openAdd('food') }] : [])],
 f: { ...f, isRun: f.sport === 'run' && !f.done, isSwim: f.sport === 'swim' && !f.done, isCf: f.sport === 'crossfit' && !f.done, isStr: f.sport === 'strength', isInt: f.kind === 'Intervals', notInt: f.kind !== 'Intervals', own: f.wod === 'own', isAmrap: f.type === 'AMRAP' },
 setupTitle: SPORT[f.sport].name, fWeek: weekName(fw), fPrev: () => setF({ day: f.day - 7 }), fNext: () => setF({ day: f.day + 7 }),
 dayChips: DAYS.map((day, i) => { const dd = fw * 7 + i, o = on(dd === f.day); return { day, date: at(dd).getDate(), label: longDate(dd), ...o, dot: byDay(dd).length ? o.fg : 'transparent', pick: () => setF({ day: dd }) }; }),
-busy: clash ? 'Overlaps with ' + clash.name : busyEv.length ? 'Busy at ' + busyEv.map((x) => x.time).join(', ') : s.agenda ? 'Agenda is free' : '', setTime: (ev) => setF({ time: ev.target.value }),
+busy: clash ? 'Overlaps with ' + clash.name : busyEv.length ? 'Busy at ' + busyEv.map((x) => x.time).join(', ') : s.cal.url && f.day >= CW * 7 - 7 && f.day < TODAY + 35 ? 'Agenda is free' : '', setTime: (ev) => setF({ time: ev.target.value }),
 runKinds: chips(['Easy', 'Long', 'Intervals', 'Race'], f.kind, (k) => setF({ kind: k })), setKm: (ev) => setF({ km: ev.target.value }), kmUp: () => setF({ km: String(num(f.km) + 1) }), kmDown: () => setF({ km: String(Math.max(1, num(f.km) - 1)) }), repUp: () => setF({ reps: Math.min(20, f.reps + 1) }), repDown: () => setF({ reps: Math.max(1, f.reps - 1) }),
 intDists: [200, 400, 800, 1000].map((n) => ({ name: n + ' m', ...on(n === f.dist), pick: () => setF({ dist: n }) })),
 pools: [25, 50].map((n) => ({ name: n + ' m pool', ...on(n === f.pool), pick: () => setF({ pool: n, lengths: Math.max(1, Math.round(f.lengths * f.pool / n)) }) })), fMetres: f.lengths * f.pool, lenUp: () => setF({ lengths: f.lengths + 100 / f.pool }), lenDown: () => setF({ lengths: Math.max(100 / f.pool, f.lengths - 100 / f.pool) }),
@@ -239,7 +264,7 @@ noBests: !gl.length, hasBests: gl.length > 0, bests: (s.allB ? gl : gl.slice(0, 
 hasTotals: tw.length > 0, totals: Object.keys(SPORT).filter((k) => dc(k).length).map((k) => ({ name: SPORT[k].name, color: SPORT[k].color, icon: SPORT[k].icon, value: tot[k] })),
 bars: hrs.map((v, i) => ({ l: i === 5 ? 'Now' : short((CW + i - 5) * 7), v, h: Math.max(3, Math.round(v / top * 80)) + 'px', c: i === 5 ? GO : '#12161C' })),
 showBw: s.showBw, bw: s.bwText !== null ? s.bwText : lastW ? String(lastW.v) : '', setBw: (ev) => { const x = ev.target.value, v = num(x), rest = s.weights.filter((y) => y.d !== TODAY); set({ bwText: x, weights: v >= 20 && v <= 400 ? [...rest, { d: TODAY, v }] : rest }); }, bwDate: !lastW ? 'Not filled in yet' : lastW.d === TODAY ? 'Today' : 'Last filled in ' + short(lastW.d), bwToggle: () => set({ showBw: !s.showBw }), bwLabel: s.showBw ? 'Hide body weight' : 'Show body weight',
-agenda: s.agenda, agendaText: !s.agenda ? 'Connect Google Calendar to see your appointments while you plan.' : 'You see your appointments while you plan. Tap Sync to put your trainings in Google Calendar.' + (s.synced ? ' Synced at ' + s.synced + '.' : ''), agendaLabel: s.agenda ? 'Sync now' : 'Connect Google Calendar', agendaMain: () => set(s.agenda ? { synced: timeNow() } : { agenda: true }), agendaOff: () => set({ agenda: false, synced: '' }),
+agenda: !!s.cal.url, noAgenda: !s.cal.url, agendaText: s.calBusy ? 'Syncing…' : s.cal.err ? s.cal.err : s.cal.at ? 'Last synced ' + (dayOf(s.cal.at) === TODAY ? 'at ' : short(dayOf(s.cal.at)) + ', ') + new Date(s.cal.at).toTimeString().slice(0, 5) + '.' : '', calLink: s.calLink, setCalLink: (ev) => set({ calLink: ev.target.value }), calBad: !s.calLink.trim() || s.calBusy, calLabel: s.calBusy ? 'Connecting…' : 'Connect', connect: () => this.connect(), syncNow: () => this.sync(), calMsg: s.calMsg, agendaOff: () => set({ cal: { ...NOCAL }, calMsg: 'Disconnected. Trainings already in your calendar stay there.' }),
 backupText: s.backed ? 'Last backup: ' + (Math.floor((Date.now() - s.backed) / 864e5) < 1 ? 'today' : new Date(s.backed).getDate() + ' ' + MON[new Date(s.backed).getMonth()]) + '.' : 'No backup yet.', backup: () => this.props.onBackup().then((ok) => { if (ok) set({ backed: Date.now() }); }), restore: (ev) => { const file = ev.target.files[0]; ev.target.value = ''; if (file) this.props.onRead(file).then((x) => set({ restoring: x })); },
 askRestore: !!s.restoring, noAsk: !s.restoring, restoreBad: !!s.restoring && !s.restoring.data, restoreOk: !!(s.restoring && s.restoring.data), restoreText: s.restoring && s.restoring.data ? 'This backup has ' + s.restoring.data.sessions.length + ' trainings. It replaces everything in the app now.' : 'This is not a backup from this app.', restoreNo: () => set({ restoring: null }), restoreYes: () => this.props.onRestore(s.restoring.data),
 todayDate: longDate(TODAY)

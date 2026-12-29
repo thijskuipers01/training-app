@@ -1,10 +1,11 @@
 import { h, render } from 'preact';
 import { App } from './app.js';
 import { makeIndex } from './food.js';
+import { ask } from './calendar.js';
 
 const KEY = 'training-v1';
 // Everything worth keeping. Screens and half-typed results are kept too, so a workout survives the iPhone closing the app.
-const KEEP = ['sessions', 'own', 'water', 'weights', 'showBw', 'backed', 'clocks', 'drafts', 'restEnd', 'scr', 'tab', 'back', 'curId', 'ex', 'w', 'r', 'si', 'd', 'f', 'q', 'order', 'bkey', 'eaten', 'foods', 'kcalGoal', 'proteinGoal', 'showKcal', 'foodDay', 'meal'];
+const KEEP = ['sessions', 'own', 'water', 'weights', 'showBw', 'backed', 'clocks', 'drafts', 'restEnd', 'scr', 'tab', 'back', 'curId', 'ex', 'w', 'r', 'si', 'd', 'f', 'q', 'order', 'bkey', 'eaten', 'foods', 'kcalGoal', 'proteinGoal', 'showKcal', 'foodDay', 'meal', 'cal'];
 const DATA = ['sessions', 'own', 'water', 'weights', 'showBw', 'eaten', 'foods', 'kcalGoal', 'proteinGoal', 'showKcal'];
 const pick = (s, keys) => Object.fromEntries(keys.map((k) => [k, s[k]]));
 let last = null, current = null, broken = null;
@@ -27,7 +28,8 @@ function clean(x) {
   });
   const foods = Object.fromEntries(Object.entries(obj(x.foods)).filter(([, f]) => f && typeof f.n === 'string' && Number.isFinite(+f.k)).map(([k, f]) => [k, { n: f.n, k: n0(f.k), p: n0(f.p), c: n0(f.c), f: n0(f.f), u: ['g', 'ml', 'portion'].includes(f.u) ? f.u : 'g', b: n0(f.b, 100) || 100, g: n0(f.g, 100) || 100 }]));
   const eaten = list(x.eaten).filter((e) => e && Number.isFinite(e.d) && e.m >= 0 && e.m < 4 && foods[e.f] && Number.isFinite(e.g));
-  return { ...x, foods, eaten, kcalGoal: n0(x.kcalGoal, 2400) || 2400, proteinGoal: n0(x.proteinGoal, 130) || 130, showKcal: x.showKcal !== false, sessions, own: list(x.own).filter((o) => o && typeof o.n === 'string'), water: obj(x.water), weights: list(x.weights).filter((w) => w && Number.isFinite(w.d) && w.v > 0), showBw: x.showBw !== false, clocks: obj(x.clocks), drafts: obj(x.drafts), restEnd: n0(x.restEnd), backed: n0(x.backed) };
+  const c = obj(x.cal), cal = { url: typeof c.url === 'string' ? c.url : '', events: list(c.events).filter((e) => e && Number.isFinite(e.day) && typeof e.name === 'string' && typeof e.time === 'string'), at: n0(c.at), sent: typeof c.sent === 'string' ? c.sent : '', err: typeof c.err === 'string' ? c.err : '' };
+  return { ...x, cal, foods, eaten, kcalGoal: n0(x.kcalGoal, 2400) || 2400, proteinGoal: n0(x.proteinGoal, 130) || 130, showKcal: x.showKcal !== false, sessions, own: list(x.own).filter((o) => o && typeof o.n === 'string'), water: obj(x.water), weights: list(x.weights).filter((w) => w && Number.isFinite(w.d) && w.v > 0), showBw: x.showBw !== false, clocks: obj(x.clocks), drafts: obj(x.drafts), restEnd: n0(x.restEnd), backed: n0(x.backed) };
 }
 let damaged = false;
 function load() {
@@ -61,7 +63,7 @@ async function backup() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); return true;
 }
 async function readFile(file) { try { const x = JSON.parse(await file.text()); return { data: x && x.app === 'training' && valid(x) ? clean(x) : null }; } catch (e) { return { data: null }; } }
-function restore(x) { const s = { own: [], water: {}, weights: [], showBw: true, eaten: [], foods: {}, ...pick(x, DATA.filter((k) => x[k] !== undefined)), clocks: {}, drafts: {}, backed: Date.parse(x.saved) || 0 }; start(s); }
+function restore(x) { const s = { own: [], water: {}, weights: [], showBw: true, eaten: [], foods: {}, ...pick(x, DATA.filter((k) => x[k] !== undefined)), clocks: {}, drafts: {}, backed: Date.parse(x.saved) || 0, cal: { ...current.cal, sent: '' } }; start(s); }
 
 // Barcodes: the camera reader is loaded when first needed.
 let scanner = null, scanWant = 0;
@@ -97,7 +99,7 @@ const unlock = () => { const A = window.AudioContext || window.webkitAudioContex
 
 const el = document.getElementById('app'); let round = 0;
 let index = null, props = null;
-function draw() { render(h(App, { key: round, saved: props, onChange: save, onTimers: timers, onBackup: backup, onRead: readFile, onRestore: restore, scanStart, scanStop, onLookup: lookup, index }), el); }
+function draw() { render(h(App, { key: round, saved: props, onChange: save, onTimers: timers, onBackup: backup, onRead: readFile, onRestore: restore, scanStart, scanStop, onLookup: lookup, onCalendar: ask, index }), el); }
 function start(saved) { last = null; round++; props = saved; draw(); }
 fetch('foods.json').then((r) => r.json()).then((x) => { index = makeIndex(x); draw(); }).catch(() => {});
 start(load());

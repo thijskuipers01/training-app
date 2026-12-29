@@ -11,3 +11,5 @@ An offline web app for the iPhone home screen: plan your week, log strength, run
 Fonts: Barlow and Barlow Condensed (SIL Open Font License).
 
 Food list: Dutch Food Composition Database, NEVO-online version 2025/9.0, National Institute for Public Health and the Environment (RIVM). License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `tools/nevo.py` makes `docs/foods.json` from it and lists the changes. Scanned products come from [Open Food Facts](https://openfoodfacts.org) (ODbL).
+
+Google Calendar: `tools/calendar.gs` runs in your own Google account (script.google.com) as a web app. Its link is a secret key; it is pasted into the app on the phone and is never stored in this repository.
